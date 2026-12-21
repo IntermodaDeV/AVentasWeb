@@ -244,10 +244,41 @@ const DetalleRecibo = (props) => {
 
     }
 
+    // Orden de seleccion de una fila agrupada: la posicion mas temprana de sus subfacturas en CuotasAPagar.
+    const ordenSeleccionAgrupada = (cuota) => Math.min(...cuota.IdsSubFactura.map(id => props.CuotasAPagar.indexOf(id)));
+
+    // Desempate entre filas de la misma cuota con el mismo saldo, en el mismo orden que ReciboController.PostRecibo
+    // (vencidas primero, la mas antigua primero, luego numero de factura; las no vencidas por orden de seleccion),
+    // para que la vista previa ponga el descuento en la misma factura que el backend al guardar.
+    const CuotasAgrupadasDesempateSort = (a, b) => {
+        const aVencida = esVencidaCuota(a);
+        const bVencida = esVencidaCuota(b);
+
+        if (aVencida !== bVencida) {
+            return aVencida ? -1 : 1;
+        }
+
+        if (aVencida) {
+            const diferenciaDias = moment(a.FechaVencimiento).diff(moment(b.FechaVencimiento), 'days');
+            if (diferenciaDias !== 0) {
+                return diferenciaDias;
+            }
+            if (a.NumeroFactura !== b.NumeroFactura) {
+                return a.NumeroFactura < b.NumeroFactura ? -1 : 1;
+            }
+            return 0;
+        }
+
+        return ordenSeleccionAgrupada(a) - ordenSeleccionAgrupada(b);
+    }
+
+    // El descuento del acuerdo es UNO por cuota y se aplica a la factura con mayor saldo. Antes se comparaba por
+    // saldo, y si dos facturas de la misma cuota tenian el mismo saldo las dos "ganaban" y el descuento se duplicaba.
+    // Ahora se compara la fila misma (como el backend compara por numero de factura), asi solo una recibe el descuento.
     const esFacturaConMayorSaldoCuota = (facturas, factura) => {
         const nuevasFacturas = facturas.filter(x => x.NumeroCuota === factura.NumeroCuota);
-        nuevasFacturas.sort((a, b) => (a.Saldo > b.Saldo) ? -1 : 1);
-        return nuevasFacturas[0].Saldo === factura.Saldo;
+        nuevasFacturas.sort((a, b) => Number((b.Saldo - a.Saldo).toFixed(2)) || CuotasAgrupadasDesempateSort(a, b));
+        return nuevasFacturas[0] === factura;
     }
 
     const existeFacturaCubreDescuento = (facturas, numeroCuota, descuentoCuota) => {
